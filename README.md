@@ -5,6 +5,9 @@ An educational Streamlit app for exploring stocks and positions in simulated inv
 **Educational Simulation Only:** Built for learning and paper-trading simulations. Nothing on this site constitutes financial, investment, or trading advice. Past performance and statistical simulations do not guarantee future results.
 
 ## Features
+- Simple and Advanced versions
+- A rule-based Move in / Hold / Move out signal from price trends (not advice, not proven to predict)
+- Search by company name or ticker, with suggestions as you type (bundled list of US companies and common funds; any ticker can still be typed)
 - Quote page: price, next earnings date, long/short example, return vs. SPY, basic and advanced statistics
 - My positions: risk figures for long and short positions
 - Portfolio test: up to 25 holdings, correlation, stress tests, CSV export
@@ -13,7 +16,7 @@ An educational Streamlit app for exploring stocks and positions in simulated inv
 No accounts, database or brokerage connection. Each browser session is independent.
 
 ## Files
-`app.py` (interface), `analytics.py` (data and math), `requirements.txt`, `.streamlit/config.toml` (dark theme).
+`app.py` (interface), `analytics.py` (data and math), `ticker_search.py` (search box), `requirements.txt`, `companies.csv` (search list built from the public rreichel3/US-Stock-Symbols data plus common funds), `.streamlit/config.toml` (dark theme).
 
 ## Methodology
 Each tab has a "Methodology & Formulas" section describing its calculations.

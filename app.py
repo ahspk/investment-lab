@@ -9,14 +9,18 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import analytics as a
+import ticker_search
 
 DISCLAIMER = ("Educational Simulation Only: Built for learning and paper-trading simulations. "
               "Nothing on this site constitutes financial, investment, or trading advice. "
               "Past performance and statistical simulations do not guarantee future results.")
 
 INFO = {
+    "Version": "Simple shows the basics. Advanced shows every statistic and setting.",
+    "Rule signal": "A fixed rule based on recent price trends. It only says move in or out when at least two of three trend checks are strong. It is not proven to predict prices and is not advice.",
+    "Signal": "Move in, Hold or Move out, from the trend rule, for your side (long or short). Not advice.",
     # inputs
-    "Ticker": "The short code for a stock or fund, e.g., AAPL. US-listed symbols work best. Share classes use a dash: BRK-B.",
+    "Ticker": "Type a company name or its short code (ticker), then pick from the list. US-listed symbols work best.",
     "Time range": "How far back the chart and statistics look.",
     "Dollar amount": "How much virtual money you might use.",
     "Side": "Long gains when the price rises. Short gains when it falls.",
@@ -108,6 +112,7 @@ st.set_page_config(page_title="Investment Lab", layout="wide")
 st.html(CSS)
 st.title("Investment Lab")
 st.warning(DISCLAIMER)
+ticker_search.load_symbols()
 
 
 # ---------- small display helpers ----------
@@ -139,6 +144,7 @@ def tag(label, key=None):
 
 def field(widget, label, *args, info=None, **kwargs):
     st.html(tag(label, info))
+    kwargs.setdefault("persist_state", "session")
     return widget(label, *args, label_visibility="collapsed", **kwargs)
 
 
@@ -156,7 +162,8 @@ def panel(title, body):
 
 
 def ticker_box(key, info="Ticker", label="Ticker"):
-    return field(st.text_input, label, key=key, placeholder="e.g., AAPL", info=info).strip().upper()
+    st.html(tag(label, info))
+    return ticker_search.ticker_input(label, key)
 
 
 def load(ticker):
@@ -179,6 +186,22 @@ def chart(figure, ytitle):
                          yaxis_title=ytitle, hovermode="x unified", margin=dict(l=10, r=10, t=30, b=10),
                          legend=dict(orientation="h", y=1.12))
     st.plotly_chart(figure, width="stretch", theme=None)
+
+
+def signal_card(close, side=None):
+    action, reasons = a.rule_signal(close, side)
+    color = {"Move in": "#4cd38a", "Move out": "#ff7b72"}.get(action, "#ffd166")
+    items = "".join(f"<li>{html.escape(r)}</li>" for r in reasons)
+    note = "Not advice. This simple rule can be wrong, especially when news hits."
+    if action == "Move out" and side is None:
+        note = "Move out means: if you own it, the rule says sell. A falling trend is what a short gains from. " + note
+    st.html(f'<div class="panel" style="border-left:6px solid {color}">{tag("Rule signal")}'
+            f'<div class="price" style="color:{color}">{action or "No signal"}</div>'
+            f'<ul>{items}</ul><p style="font-size:.85rem;color:#9aa6b6">{note}</p></div>')
+
+
+def is_advanced():
+    return st.session_state.get("version") == "Advanced"
 
 
 def lines(series, ytitle):
@@ -213,6 +236,7 @@ def quote_tab():
     st.html(f'<div><b>{html.escape(ticker)}</b><div class="price">{money(last)} '
             f'<span style="font-size:1.2rem;color:{color}">{money(change, True)} '
             f'({change / close.iloc[-2]:+.2%})</span></div></div>')
+    signal_card(close)
     earnings = a.next_earnings(ticker)
     stats([("Data as of", f"{data.index[-1]:%b %d, %Y} (loaded {fetched:%H:%M} UTC)"),
            ("Next earnings date", f"{earnings:%b %d, %Y}" if earnings else "Unavailable")])
@@ -242,6 +266,13 @@ def quote_tab():
     lines({ticker: (p / p.iloc[0] - 1) * 100,
            "S&P 500 (SPY)" if ticker != "SPY" else "Benchmark": (m / m.iloc[0] - 1) * 100}, "Return (%)")
 
+    if not is_advanced():
+        heading("Performance and risk")
+        stats([("Total return", pct(a.total_return(p))), ("Volatility", pct(a.volatility(p))),
+               ("Max drawdown", pct(a.max_drawdown(p))),
+               ("6-month typical swing", "±" + pct(a.volatility(p) * np.sqrt(0.5)))])
+        st.caption("Switch to Advanced at the top for more statistics.")
+        return
     var, es = a.var_es(p)
     alpha, r2 = a.alpha_r2(p, m)
     r = a.returns(p)
@@ -303,18 +334,20 @@ def positions_tab():
         if loaded:
             stale_note(ticker, loaded[0])
             row = a.position_stats(loaded[0]["Close"], market[0]["Close"], side, shares)
+            row["signal"] = a.rule_signal(loaded[0]["Close"], side)[0] or "No signal"
             row.update(ticker=ticker, side=side, shares=shares, price=loaded[0]["Close"].iloc[-1])
             rows.append(row)
     if not rows:
         return
     gross = sum(r["value"] for r in rows)
     net = sum(r["value"] * (1 if r["side"] == "Long" else -1) for r in rows)
-    heads = ["Position", "Side", "Shares", "Price", "Value now", "Share of total", "Volatility", "Beta",
-             "Bad day (95%)", "6-month swing", "RSI (14-day)"]
-    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in [
-        html.escape(r["ticker"]), r["side"], f"{r['shares']:,}", money(r["price"]), money(r["value"]),
-        pct(r["value"] / gross), pct(r["vol"]), num(r["beta"]), money(r["bad_day"]),
-        "±" + money(r["swing"]), num(r["rsi"], 0)]) + "</tr>" for r in rows)
+    table = [{"Position": html.escape(r["ticker"]), "Side": r["side"], "Signal": f"<b>{r['signal']}</b>",
+              "Shares": f"{r['shares']:,}", "Price": money(r["price"]), "Value now": money(r["value"]),
+              "Share of total": pct(r["value"] / gross), "Volatility": pct(r["vol"]), "Beta": num(r["beta"]),
+              "Bad day (95%)": money(r["bad_day"]), "6-month swing": "±" + money(r["swing"]),
+              "RSI (14-day)": num(r["rsi"], 0)} for r in rows]
+    heads = list(table[0]) if is_advanced() else ["Position", "Side", "Signal", "Shares", "Value now", "6-month swing"]
+    body = "".join("<tr>" + "".join(f"<td>{row[h]}</td>" for h in heads) + "</tr>" for row in table)
     heading("Stats for each position")
     st.html('<div class="scroll"><table><tr>' + "".join(f"<th>{tag(h)}</th>" for h in heads) +
             f"</tr>{body}</table></div>")
@@ -336,7 +369,7 @@ def positions_tab():
 
 # ---------- tab 3: portfolio test ----------
 def normalize():
-    filled = [i for i in range(st.session_state.n_hold) if st.session_state[f"p_t{i}"].strip()]
+    filled = [i for i in range(st.session_state.n_hold) if ticker_search.value(f"p_t{i}")]
     new = a.normalize_weights([st.session_state[f"p_w{i}"] for i in filled])
     if filled:
         for i in range(st.session_state.n_hold):
@@ -367,11 +400,13 @@ def portfolio_tab():
     b2.button("Normalize to 100%", on_click=normalize, key="norm")
     total = sum(w for _, w in picks)
     stats([("Weight total", f"{total:.2f}%")])
-    c1, c2 = st.columns(2)
-    with c1:
-        rf = field(st.number_input, "Risk-free rate (%)", 0.0, 20.0, 4.2, 0.1, key="p_rf") / 100
-    with c2:
-        period = field(st.selectbox, "History used", ["3M", "6M", "1Y"], index=1, key="p_range")
+    rf, period = a.RISK_FREE, "6M"
+    if is_advanced():
+        c1, c2 = st.columns(2)
+        with c1:
+            rf = field(st.number_input, "Risk-free rate (%)", 0.0, 20.0, 4.2, 0.1, key="p_rf") / 100
+        with c2:
+            period = field(st.selectbox, "History used", ["3M", "6M", "1Y"], index=1, key="p_range")
     names = [t for t, _ in picks]
     if len(picks) < 2:
         return st.info("Enter at least 2 tickers.")
@@ -398,7 +433,7 @@ def portfolio_tab():
                ("Max drawdown", pct(a.max_drawdown(value))), ("Sharpe ratio", num(a.sharpe(value, rf))),
                ("Sortino ratio", num(a.sortino(value, rf))), ("Daily VaR (95%)", pct(var)),
                ("Expected shortfall", pct(es))]
-    stats(summary)
+    stats(summary if is_advanced() else summary[:3])
 
     heading("Correlation")
     heat = px.imshow(corr, text_auto=".2f", zmin=-1, zmax=1, color_continuous_scale="RdBu_r")
@@ -450,10 +485,11 @@ def monte_tab():
     horizons = {"1 month": 21, "3 months": 63, "6 months": 126}
     with c2:
         days = horizons[field(st.selectbox, "Horizon", list(horizons), index=2, key="mc_h")]
-    with c3:
-        paths = field(st.selectbox, "Paths", [250, 500, 1000], index=1, key="mc_paths")
-    custom = None
-    if field(st.toggle, "Use Custom Expected Return Assumption", key="mc_custom"):
+    paths, custom = 500, None
+    if is_advanced():
+        with c3:
+            paths = field(st.selectbox, "Paths", [250, 500, 1000], index=1, key="mc_paths")
+    if is_advanced() and field(st.toggle, "Use Custom Expected Return Assumption", key="mc_custom"):
         custom = field(st.number_input, "Average yearly growth (%)", -90.0, 200.0, 8.0, 1.0, key="mc_growth") / 100
     if not ticker:
         return st.info("Type a ticker symbol to begin.")
@@ -490,14 +526,22 @@ def backtest_tab():
           "is above the long one, and holds cash when it is not.</p>"
           "<p>It starts with $10,000 of Simulated Virtual Capital. A rule that did well before may do badly "
           "next time.</p>")
+    fast, slow, fee = 20, 50, 0.0
     c1, c2 = st.columns(2)
     with c1:
         ticker = ticker_box("bt_ticker")
-        fast = field(st.selectbox, "Fast average (days)", [10, 20, 50], index=1, key="bt_fast")
-        fee = field(st.number_input, "Cost per trade (%)", 0.0, 5.0, 0.0, 0.05, key="bt_fee") / 100
     with c2:
         period = field(st.selectbox, "Time range", ["6M", "1Y", "3Y"], key="bt_range")
-        slow = field(st.selectbox, "Slow average (days)", [50, 200], key="bt_slow")
+    if is_advanced():
+        c3, c4, c5 = st.columns(3)
+        with c3:
+            fast = field(st.selectbox, "Fast average (days)", [10, 20, 50], index=1, key="bt_fast")
+        with c4:
+            slow = field(st.selectbox, "Slow average (days)", [50, 200], key="bt_slow")
+        with c5:
+            fee = field(st.number_input, "Cost per trade (%)", 0.0, 5.0, 0.0, 0.05, key="bt_fee") / 100
+    else:
+        st.caption("Uses 20-day and 50-day averages.")
     if fast >= slow:
         return st.warning("The fast average must be shorter than the slow one.")
     if not ticker:
@@ -525,6 +569,9 @@ def backtest_tab():
                ("Max drawdown", pct(a.max_drawdown(v))), ("Trades", str(trades))])
 
 
+M0 = """**Rule signal:** three trend checks (price vs. 50-day average, strong at ±5%; 20-day vs. 50-day average, ±3%; about 3-month price change, ±15%). Two or more net strong checks upward means Move in, downward means Move out, otherwise Hold. It becomes Hold when RSI is already 75 or higher (rising) or 25 or lower (falling). Short positions reverse it. The rule has not been tested for predictive value.
+
+"""
 M1 = """- **Total return** = end price ÷ start price − 1
 - **Volatility** = standard deviation of daily returns × √252
 - **Beta** = Cov(stock, SPY) ÷ Var(SPY)
@@ -557,9 +604,12 @@ M4 = """- **S(t) = S(0) · exp((μ − 0.5σ²)t + σW(t))**: a steady drift plu
 M5 = """- **SMA** = average closing price over the last N days.
 - A signal at one day's close is traded at the next day's close. Cash earns 0%. Taxes and slippage are ignored."""
 
-tabs = st.tabs(["Quote and analysis", "My positions", "Portfolio test", "Monte Carlo", "Backtest"])
+field(st.segmented_control, "Version", ["Simple", "Advanced"], default="Simple", key="version",
+      required=True)
+tabs = st.tabs(["Quote and analysis", "My positions", "Portfolio test", "Monte Carlo", "Backtest"],
+               )
 for tab, body, method in zip(tabs, [quote_tab, positions_tab, portfolio_tab, monte_tab, backtest_tab],
-                             [M1, M2, M3, M4, M5]):
+                             [M0 + M1, M0 + M2, M3, M4, M5]):
     with tab:
         body()
         closing(method)

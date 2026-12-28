@@ -227,3 +227,29 @@ def backtest(prices, period, fast, slow, fee=0.0, capital=10_000):
     strategy = capital * ((1 + daily * held) * (1 - fee * changes.abs())).cumprod()
     hold = capital * (1 - fee) * p / p.iloc[0]
     return p, hold, strategy, changes
+
+
+# ---------- rule signal ----------
+def rule_signal(close, side=None):
+    """A fixed trend rule. Returns (action, reasons); action is Move in, Hold, Move out or None.
+
+    side is None (not held), "Long" or "Short".
+    """
+    if len(close) < 64:
+        return None, ["Not enough price history (about 3 months is needed)."]
+    gap50 = vs_average(close, 50)
+    cross = close.tail(20).mean() / close.tail(50).mean() - 1
+    quarter = close.iloc[-1] / close.iloc[-64] - 1
+    checks = [(gap50, 0.05, f"Price is {abs(gap50):.1%} {'above' if gap50 >= 0 else 'below'} its 50-day average"),
+              (cross, 0.03, f"20-day average is {abs(cross):.1%} {'above' if cross >= 0 else 'below'} the 50-day average"),
+              (quarter, 0.15, f"Price {'rose' if quarter >= 0 else 'fell'} {abs(quarter):.1%} over about 3 months")]
+    score = sum(int(value >= limit) - int(value <= -limit) for value, limit, _ in checks)
+    reasons = [f"{text} ({'strong' if abs(value) >= limit else 'not extreme'})." for value, limit, text in checks]
+    direction = 1 if score >= 2 else -1 if score <= -2 else 0
+    strength = rsi(close)
+    if (direction == 1 and strength >= 75) or (direction == -1 and strength <= 25):
+        reasons.append(f"But RSI is {strength:.0f}: the move is already very stretched, so the rule says hold.")
+        direction = 0
+    if side == "Short":
+        direction = -direction
+    return {1: "Move in", 0: "Hold", -1: "Move out"}[direction], reasons
