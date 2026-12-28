@@ -176,28 +176,6 @@ def position_stats(close, spy, side, shares):
             "swing": vol * np.sqrt(0.5) * value, "rsi": rsi(close)}
 
 
-def normalize_weights(weights):
-    """Scale to exactly 100 (two decimals). All zeros becomes an even split."""
-    if not weights:
-        return []
-    total = sum(weights)
-    base = weights if total > 0 else [1] * len(weights)
-    out = [round(w * 100 / sum(base), 2) for w in base]
-    biggest = out.index(max(out))
-    out[biggest] = round(out[biggest] + 100 - sum(out), 2)
-    return out
-
-
-def portfolio_value(prices: pd.DataFrame, weights, capital=100_000):
-    """Buy once at the start, then let the weights drift."""
-    return capital * (prices / prices.iloc[0]).mul(weights, axis=1).sum(axis=1)
-
-
-def correlation(prices: pd.DataFrame):
-    corr = returns(prices).corr()
-    return corr, np.nanmean(corr.values[np.triu_indices_from(corr.values, k=1)])
-
-
 def monte_carlo(prices, days, paths, custom_return=None, seed=42):
     """Geometric Brownian Motion using up to 3 years of daily data."""
     history = window(prices, "3Y")
@@ -216,40 +194,29 @@ def monte_carlo(prices, days, paths, custom_return=None, seed=42):
     return sims, mu, sigma, history
 
 
-def backtest(prices, period, fast, slow, fee=0.0, capital=10_000):
-    """SMA crossover. A signal at one close is traded at the NEXT close; cash earns 0%."""
-    signal = (prices.rolling(fast).mean() > prices.rolling(slow).mean()).astype(float)
-    p = window(prices, period)
-    position = signal.shift(1).fillna(0).loc[p.index]  # holding after each close
-    changes = position.diff().fillna(position.iloc[0])
-    daily = p.pct_change().fillna(0)
-    held = position.shift(1).fillna(0)
-    strategy = capital * ((1 + daily * held) * (1 - fee * changes.abs())).cumprod()
-    hold = capital * (1 - fee) * p / p.iloc[0]
-    return p, hold, strategy, changes
+# ---------- position sizing ----------
+def size_stats(close, side):
+    """Past-year risk per dollar held in one stock, for a long or a short position."""
+    year = window(close, "1Y")
+    r = returns(year)
+    if len(r) < 20:
+        return None
+    vol = volatility(year)
+    if side == "Long":
+        bad_day = max(-r.quantile(0.05), 0)
+        worst = -max_drawdown(year)  # biggest fall from a high
+    else:
+        bad_day = max(r.quantile(0.95), 0)
+        worst = (year / year.cummin() - 1).max()  # biggest rise from a low hurts a short
+    return {"swing": vol * np.sqrt(0.5), "bad_day": bad_day, "worst": worst, "days": len(r)}
 
 
-# ---------- rule signal ----------
-def rule_signal(close, side=None):
-    """A fixed trend rule. Returns (action, reasons); action is Move in, Hold, Move out or None.
+def size_for_limit(limit, move):
+    """Share of the portfolio at which `move` (a fraction) would cost `limit` of the portfolio."""
+    return min(limit / move, 1.0) if move > 0 else np.nan
 
-    side is None (not held), "Long" or "Short".
-    """
-    if len(close) < 64:
-        return None, ["Not enough price history (about 3 months is needed)."]
-    gap50 = vs_average(close, 50)
-    cross = close.tail(20).mean() / close.tail(50).mean() - 1
-    quarter = close.iloc[-1] / close.iloc[-64] - 1
-    checks = [(gap50, 0.05, f"Price is {abs(gap50):.1%} {'above' if gap50 >= 0 else 'below'} its 50-day average"),
-              (cross, 0.03, f"20-day average is {abs(cross):.1%} {'above' if cross >= 0 else 'below'} the 50-day average"),
-              (quarter, 0.15, f"Price {'rose' if quarter >= 0 else 'fell'} {abs(quarter):.1%} over about 3 months")]
-    score = sum(int(value >= limit) - int(value <= -limit) for value, limit, _ in checks)
-    reasons = [f"{text} ({'strong' if abs(value) >= limit else 'not extreme'})." for value, limit, text in checks]
-    direction = 1 if score >= 2 else -1 if score <= -2 else 0
-    strength = rsi(close)
-    if (direction == 1 and strength >= 75) or (direction == -1 and strength <= 25):
-        reasons.append(f"But RSI is {strength:.0f}: the move is already very stretched, so the rule says hold.")
-        direction = 0
-    if side == "Short":
-        direction = -direction
-    return {1: "Move in", 0: "Hold", -1: "Move out"}[direction], reasons
+
+def correlation_with(close, other):
+    both = window(pd.concat([close.rename("a"), other.rename("b")], axis=1, sort=True).dropna(), "1Y")
+    r = returns(both)
+    return r["a"].corr(r["b"]) if len(r) >= 20 else np.nan

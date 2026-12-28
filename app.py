@@ -4,7 +4,6 @@ import math
 
 import numpy as np
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -16,33 +15,39 @@ DISCLAIMER = ("Educational Simulation Only: Built for learning and paper-trading
               "Past performance and statistical simulations do not guarantee future results.")
 
 INFO = {
+    "At your chosen size": "Dollar figures for the share of your portfolio you typed in.",
+    "Sizes that match your loss limit": "Arithmetic on your own limit: the sizes at which past moves would have cost that much. Not a recommendation.",
+    "Compare sizes": "The same risk figures at several shares of your portfolio.",
+    "Overlap with your positions": "How closely this stock has moved with the stocks you entered in My positions.",
+    "Portfolio value": "The total value of your competition account.",
+    "Share of portfolio (%)": "How much of your account you would put into this one stock.",
+    "Your loss limit for this stock (% of portfolio)": "Your own choice: how much of your whole account you could accept losing on this stock. 2 is only a starting example.",
+    "Latest price": "The most recent price available. It may be delayed.",
+    "Whole shares": "How many full shares that size buys or shorts.",
+    "Position value": "Whole shares times the latest price.",
+    "10% price move": "What you gain or lose if the price moves 10%.",
+    "Worst stretch, past year": "What this position would have lost in its worst run of the past year: a fall from a high (long) or a rise from a low (short).",
+    "Swing vs. portfolio": "The typical 6-month swing as a share of your whole account.",
+    "Your limit in dollars": "Your loss limit turned into dollars.",
+    "Size by typical swing": "The share of your account where a typical 6-month swing equals your limit. 100% means even all of it stayed within the limit.",
+    "Size by worst stretch": "The share of your account where a repeat of the past year's worst stretch equals your limit.",
+    "Size": "Share of your account.",
     "Version": "Simple shows the basics. Advanced shows every statistic and setting.",
-    "Rule signal": "A fixed rule based on recent price trends. It only says move in or out when at least two of three trend checks are strong. It is not proven to predict prices and is not advice.",
-    "Signal": "Move in, Hold or Move out, from the trend rule, for your side (long or short). Not advice.",
     # inputs
     "Ticker": "Type a company name or its short code (ticker), then pick from the list. US-listed symbols work best.",
     "Time range": "How far back the chart and statistics look.",
-    "Dollar amount": "How much virtual money you might use.",
     "Side": "Long gains when the price rises. Short gains when it falls.",
     "Shares": "How many shares you hold or have shorted.",
-    "Weight (%)": "This holding's share of the portfolio. All weights must total 100%.",
-    "Risk-free rate (%)": "The yearly return of a very safe asset. Used in Sharpe and Sortino ratios.",
-    "History used": "How far back the portfolio statistics look.",
-    "Stress period": "Which past period to replay.",
     "Horizon": "How far ahead to simulate.",
     "Paths": "How many random futures to create.",
     "Use Custom Expected Return Assumption": "Replace the stock's past average growth with your own guess.",
     "Average yearly growth (%)": "Your guess for the average yearly gain across all simulated futures.",
-    "Fast average (days)": "Short moving average: the average price over this many recent days.",
-    "Slow average (days)": "Longer moving average. The rule compares the fast one with this.",
-    "Cost per trade (%)": "A fee charged on each buy or sell, as a percent of the amount.",
     # quote page
     "Data as of": "The date of the latest price and when it was loaded. Prices may be delayed and differ from the competition site.",
     "Next earnings date": "When the company next reports results. Prices can jump then. Dates can change. Funds have none.",
-    "What if I bought or shorted this?": "A simple example using whole shares, before fees.",
     "Return vs. SPY": "Percent gain or loss over time, next to SPY, a fund that follows the S&P 500.",
     "Performance and risk": "What happened in the past, and how rough it was.",
-    "Trend and trading activity": "Descriptions of recent movement. They are not buy or sell signals.",
+    "Trend and trading activity": "Measurements of recent price movement and trading.",
     "Total return": "Percent gain or loss over the time range.",
     "Volatility": "Typical price swing, scaled to one year. Higher means a bumpier ride.",
     "Max drawdown": "The biggest fall from a high to a later low. $1,000 falling to $800 is 20%.",
@@ -74,19 +79,12 @@ INFO = {
     "What stands out": "Facts about your positions, not instructions.",
     "Total size": "All long and short positions added together.",
     "Long minus short": "Value of longs minus value of shorts.",
-    # portfolio, simulation, backtest
-    "Weight total": "All weights added together.",
+    # positions overlap and simulation
     "Correlation": "How closely two prices have moved together, from -1 (opposite) to 1 (in step).",
-    "Stress test": "Replays your mix in a past period and compares it with SPY.",
-    "Portfolio return": "Your mix's gain or loss in the stress period.",
-    "SPY return": "SPY's gain or loss in the same period.",
     "Simulated prices": "Possible paths based on past behavior. Not a forecast.",
     "Median price": "The middle result: half of simulations ended higher and half lower.",
     "10th–90th range": "The middle 80% of simulated ending prices.",
     "Chance above start": "Share of simulations ending above the starting price. Not a real-world promise.",
-    "Strategy test": "Buying once and holding, compared with a moving-average rule.",
-    "Ending balance": "What $10,000 of virtual money would have become.",
-    "Trades": "Number of buys and sells.",
 }
 
 CSS = """<style>
@@ -188,18 +186,6 @@ def chart(figure, ytitle):
     st.plotly_chart(figure, width="stretch", theme=None)
 
 
-def signal_card(close, side=None):
-    action, reasons = a.rule_signal(close, side)
-    color = {"Move in": "#4cd38a", "Move out": "#ff7b72"}.get(action, "#ffd166")
-    items = "".join(f"<li>{html.escape(r)}</li>" for r in reasons)
-    note = "Not advice. This simple rule can be wrong, especially when news hits."
-    if action == "Move out" and side is None:
-        note = "Move out means: if you own it, the rule says sell. A falling trend is what a short gains from. " + note
-    st.html(f'<div class="panel" style="border-left:6px solid {color}">{tag("Rule signal")}'
-            f'<div class="price" style="color:{color}">{action or "No signal"}</div>'
-            f'<ul>{items}</ul><p style="font-size:.85rem;color:#9aa6b6">{note}</p></div>')
-
-
 def is_advanced():
     return st.session_state.get("version") == "Advanced"
 
@@ -236,26 +222,9 @@ def quote_tab():
     st.html(f'<div><b>{html.escape(ticker)}</b><div class="price">{money(last)} '
             f'<span style="font-size:1.2rem;color:{color}">{money(change, True)} '
             f'({change / close.iloc[-2]:+.2%})</span></div></div>')
-    signal_card(close)
     earnings = a.next_earnings(ticker)
     stats([("Data as of", f"{data.index[-1]:%b %d, %Y} (loaded {fetched:%H:%M} UTC)"),
            ("Next earnings date", f"{earnings:%b %d, %Y}" if earnings else "Unavailable")])
-
-    heading("What if I bought or shorted this?")
-    c1, c2 = st.columns(2)
-    with c1:
-        amount = field(st.number_input, "Dollar amount", 0.0, 10_000_000.0, 1000.0, 100.0, key="q_amount")
-    with c2:
-        side = field(st.selectbox, "Side", ["Long", "Short"], key="q_side")
-    shares = int(amount // last)
-    if shares < 1:
-        panel("Example", "<p>That amount is less than one share.</p>")
-    else:
-        cost = shares * last
-        up = cost * 0.10 * (1 if side == "Long" else -1)
-        panel("Example", f"<p>{money(amount)} {side.lower()} is {shares:,} whole shares ({money(cost)}).</p>"
-                         f"<p>If the price rises 10%: <b>{money(up, True)}</b>. "
-                         f"If it falls 10%: <b>{money(-up, True)}</b>.</p>")
 
     both = a.window(pd.concat([close.rename("a"), market[0]["Close"].rename("m")], axis=1, sort=True).dropna(), period)
     if len(both) < 10:
@@ -334,19 +303,18 @@ def positions_tab():
         if loaded:
             stale_note(ticker, loaded[0])
             row = a.position_stats(loaded[0]["Close"], market[0]["Close"], side, shares)
-            row["signal"] = a.rule_signal(loaded[0]["Close"], side)[0] or "No signal"
             row.update(ticker=ticker, side=side, shares=shares, price=loaded[0]["Close"].iloc[-1])
             rows.append(row)
     if not rows:
         return
     gross = sum(r["value"] for r in rows)
     net = sum(r["value"] * (1 if r["side"] == "Long" else -1) for r in rows)
-    table = [{"Position": html.escape(r["ticker"]), "Side": r["side"], "Signal": f"<b>{r['signal']}</b>",
+    table = [{"Position": html.escape(r["ticker"]), "Side": r["side"],
               "Shares": f"{r['shares']:,}", "Price": money(r["price"]), "Value now": money(r["value"]),
               "Share of total": pct(r["value"] / gross), "Volatility": pct(r["vol"]), "Beta": num(r["beta"]),
               "Bad day (95%)": money(r["bad_day"]), "6-month swing": "±" + money(r["swing"]),
               "RSI (14-day)": num(r["rsi"], 0)} for r in rows]
-    heads = list(table[0]) if is_advanced() else ["Position", "Side", "Signal", "Shares", "Value now", "6-month swing"]
+    heads = list(table[0]) if is_advanced() else ["Position", "Side", "Shares", "Value now", "Share of total", "6-month swing"]
     body = "".join("<tr>" + "".join(f"<td>{row[h]}</td>" for h in heads) + "</tr>" for row in table)
     heading("Stats for each position")
     st.html('<div class="scroll"><table><tr>' + "".join(f"<th>{tag(h)}</th>" for h in heads) +
@@ -367,109 +335,80 @@ def positions_tab():
     panel("Your positions", "<ul>" + "".join(f"<li>{html.escape(f)}</li>" for f in facts) + "</ul>")
 
 
-# ---------- tab 3: portfolio test ----------
-def normalize():
-    filled = [i for i in range(st.session_state.n_hold) if ticker_search.value(f"p_t{i}")]
-    new = a.normalize_weights([st.session_state[f"p_w{i}"] for i in filled])
-    if filled:
-        for i in range(st.session_state.n_hold):
-            st.session_state[f"p_w{i}"] = 0.0
-        for i, w in zip(filled, new):
-            st.session_state[f"p_w{i}"] = float(w)
-
-
-def portfolio_tab():
-    panel("What is a portfolio test?",
-          "<p>A portfolio is all your holdings together. This tab shows how your mix would have behaved in the "
-          "past. A <b>stress test</b> replays a period such as a market fall.</p>"
-          "<p>This test assumes every holding is <b>long</b> (bought), using Simulated Virtual Capital "
-          "($100,000).</p>")
-    st.session_state.setdefault("n_hold", 3)
-    picks = []
-    for i in range(st.session_state.n_hold):
-        c1, c2 = st.columns(2)
-        with c1:
-            ticker = ticker_box(f"p_t{i}", label=f"Holding {i + 1}")
-        with c2:
-            weight = field(st.number_input, f"Weight {i + 1} (%)", 0.0, 100.0, step=5.0, key=f"p_w{i}",
-                           info="Weight (%)")
-        if ticker:
-            picks.append((ticker, weight))
-    b1, b2 = st.columns(2)
-    b1.button("Add holding", on_click=add_row, args=("n_hold", 25), key="add_hold")
-    b2.button("Normalize to 100%", on_click=normalize, key="norm")
-    total = sum(w for _, w in picks)
-    stats([("Weight total", f"{total:.2f}%")])
-    rf, period = a.RISK_FREE, "6M"
-    if is_advanced():
-        c1, c2 = st.columns(2)
-        with c1:
-            rf = field(st.number_input, "Risk-free rate (%)", 0.0, 20.0, 4.2, 0.1, key="p_rf") / 100
-        with c2:
-            period = field(st.selectbox, "History used", ["3M", "6M", "1Y"], index=1, key="p_range")
-    names = [t for t, _ in picks]
-    if len(picks) < 2:
-        return st.info("Enter at least 2 tickers.")
-    if len(set(names)) < len(names):
-        return st.warning("Each ticker can only be entered once.")
-    if abs(total - 100) > 0.05:
-        return st.warning("Weights must add up to 100%. The Normalize button can do this.")
-    loaded = [load(t) for t in names]
-    market = load("SPY")
-    if not market or not all(loaded):
+# ---------- position size ----------
+def size_tab():
+    panel("How big would this be in your portfolio?",
+          "<p>A bigger position means bigger gains <b>and</b> bigger losses. These numbers show what different "
+          "sizes have meant for this stock in the past. The size is your decision.</p>"
+          "<p><b>Long</b> gains when the price rises. <b>Short</b> gains when it falls.</p>")
+    c1, c2 = st.columns(2)
+    with c1:
+        ticker = ticker_box("s_ticker")
+        total = field(st.number_input, "Portfolio value", 1000.0, 100_000_000.0, 100_000.0, 1000.0, key="s_total")
+    with c2:
+        side = field(st.selectbox, "Side", ["Long", "Short"], key="s_side")
+        share = field(st.number_input, "Share of portfolio (%)", 0.0, 100.0, 10.0, 1.0, key="s_share") / 100
+    limit = field(st.number_input, "Your loss limit for this stock (% of portfolio)", 0.1, 100.0, 2.0, 0.5,
+                  key="s_limit") / 100
+    if not ticker:
+        return st.info("Type a ticker symbol to begin.")
+    loaded = load(ticker)
+    if not loaded:
         return
-    series = [d[0]["Close"].rename(t) for t, d in zip(names, loaded)]
-    spy = market[0]["Close"]
-    weights = pd.Series([w / 100 for _, w in picks], index=names)
-    prices = pd.concat(series, axis=1, sort=True).dropna()
-    recent = a.window(prices, period) if len(prices) else prices
-    if len(recent) < 30:
-        return st.info("These tickers share too little history for this test.")
-    value = a.portfolio_value(recent, weights)
-    var, es = a.var_es(value)
-    corr, average = a.correlation(recent)
-    st.caption(f"Shared data from {value.index[0]:%b %d, %Y} to {value.index[-1]:%b %d, %Y}")
-    summary = [("Total return", pct(a.total_return(value))), ("Volatility", pct(a.volatility(value))),
-               ("Max drawdown", pct(a.max_drawdown(value))), ("Sharpe ratio", num(a.sharpe(value, rf))),
-               ("Sortino ratio", num(a.sortino(value, rf))), ("Daily VaR (95%)", pct(var)),
-               ("Expected shortfall", pct(es))]
-    stats(summary if is_advanced() else summary[:3])
+    stale_note(ticker, loaded[0])
+    close = loaded[0]["Close"]
+    price = close.iloc[-1]
+    risk = a.size_stats(close, side)
+    if not risk:
+        return st.info("There is not enough price history to measure risk for this stock.")
+    if risk["days"] < 200:
+        st.caption("This stock has less than a year of history, so these numbers are less reliable.")
 
-    heading("Correlation")
-    heat = px.imshow(corr, text_auto=".2f", zmin=-1, zmax=1, color_continuous_scale="RdBu_r")
-    heat.update_layout(template="plotly_dark", paper_bgcolor="#161b22", margin=dict(l=10, r=10, t=10, b=10))
-    st.plotly_chart(heat, width="stretch", theme=None)
-    if average > 0.70:
-        st.info(f"Average pairwise correlation is {average:.2f}. These assets have historically moved "
-                "closely together (high concentration overlap).")
+    shares = int(total * share // price)
+    value = shares * price
+    heading("At your chosen size")
+    stats([("Latest price", money(price)), ("Whole shares", f"{shares:,}"), ("Position value", money(value)),
+           ("10% price move", "±" + money(value * 0.10)),
+           ("Bad day (95%)", money(-value * risk["bad_day"])),
+           ("6-month swing", "±" + money(value * risk["swing"])),
+           ("Worst stretch, past year", money(-value * risk["worst"])),
+           ("Swing vs. portfolio", "±" + pct(value * risk["swing"] / total))])
 
-    heading("Stress test")
-    windows = {"2020 COVID Crash": ("2020-02-19", "2020-03-23"),
-               "2022 Inflation & Rate-Hike Bear Market": ("2022-01-03", "2022-10-12"),
-               "Trailing 6 Months": None}
-    choice = field(st.selectbox, "Stress period", list(windows), key="p_stress")
-    combined = pd.concat([prices, spy.rename("_spy")], axis=1, sort=True).dropna()
-    if windows[choice] is None:
-        data = a.window(combined, "6M")
-        start = combined.index[-1] - pd.DateOffset(months=6)
-    else:
-        start = pd.Timestamp(windows[choice][0])
-        data = combined.loc[start:windows[choice][1]]
-    late = [s.name for s in series if s.index[0] > start]
-    report = [(f"Weight {t}", f"{w:.2%}") for t, w in weights.items()]
-    report += [("History used", period), ("Risk-free rate", pct(rf))] + summary
-    if late or len(data) < 2:
-        who = ", ".join(late) or "this selection"
-        st.warning(f"Test skipped: not enough price history for {who} in this period.")
-    else:
-        v = a.portfolio_value(data[names], weights)
-        m = 100_000 * data["_spy"] / data["_spy"].iloc[0]
-        lines({"Portfolio": v, "SPY": m}, "Simulated value ($)")
-        stats([("Portfolio return", pct(a.total_return(v))), ("SPY return", pct(a.total_return(m)))])
-        report += [("Stress period", choice), ("Portfolio stress return", pct(a.total_return(v))),
-                   ("SPY stress return", pct(a.total_return(m)))]
-    csv = pd.DataFrame(report, columns=["Item", "Value"]).to_csv(index=False)
-    st.download_button("Download Portfolio Analysis (CSV)", csv, "portfolio_analysis.csv", "text/csv")
+    heading("Sizes that match your loss limit")
+    stats([("Your limit in dollars", money(total * limit)),
+           ("Size by typical swing", pct(a.size_for_limit(limit, risk["swing"]))),
+           ("Size by worst stretch", pct(a.size_for_limit(limit, risk["worst"])))])
+    st.caption("These are measurements based on your limit, not suggested sizes. Losses can be larger than in the past.")
+
+    if not is_advanced():
+        return st.caption("Switch to Advanced at the top to compare sizes and see overlap with your positions.")
+    heading("Compare sizes")
+    heads = ["Size", "Whole shares", "Position value", "Bad day (95%)", "6-month swing", "Worst stretch, past year"]
+    body = ""
+    for part in [0.05, 0.10, 0.20, 0.30, 0.50]:
+        n = int(total * part // price)
+        v = n * price
+        cells = [f"{part:.0%}", f"{n:,}", money(v), money(-v * risk["bad_day"]), "±" + money(v * risk["swing"]),
+                 money(-v * risk["worst"])]
+        body += "<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>"
+    st.html('<div class="scroll"><table><tr>' + "".join(f"<th>{tag(h)}</th>" for h in heads) +
+            f"</tr>{body}</table></div>")
+
+    heading("Overlap with your positions")
+    held = []
+    for i in range(st.session_state.get("n_pos", 2)):
+        other = ticker_search.value(f"m_t{i}")
+        if other and other != ticker and other not in held and st.session_state.get(f"m_n{i}", 0) > 0:
+            held.append(other)
+    if not held:
+        return st.info("Add positions in the My positions tab to see how closely this stock moves with them.")
+    found = []
+    for other in held:
+        data = load(other)
+        if data:
+            found.append((other, num(a.correlation_with(close, data[0]["Close"]))))
+    st.html('<div class="grid">' + "".join(
+        f'<div class="stat">{tag("Correlation with " + o, "Correlation")}<b>{v}</b></div>' for o, v in found) + "</div>")
 
 
 # ---------- tab 4: Monte Carlo ----------
@@ -517,61 +456,6 @@ def monte_tab():
            ("Chance above start", pct((sims[-1] > sims[0]).mean()))])
 
 
-# ---------- tab 5: backtest ----------
-def backtest_tab():
-    panel("What is a backtest?",
-          "<p>It asks: if I had followed a set rule in the past, what would have happened?</p>"
-          "<p>This one compares <b>buy and hold</b> (buy once and keep it) with a <b>moving-average rule</b>. A "
-          "moving average is the average price over recent days. The rule owns the stock when the short average "
-          "is above the long one, and holds cash when it is not.</p>"
-          "<p>It starts with $10,000 of Simulated Virtual Capital. A rule that did well before may do badly "
-          "next time.</p>")
-    fast, slow, fee = 20, 50, 0.0
-    c1, c2 = st.columns(2)
-    with c1:
-        ticker = ticker_box("bt_ticker")
-    with c2:
-        period = field(st.selectbox, "Time range", ["6M", "1Y", "3Y"], key="bt_range")
-    if is_advanced():
-        c3, c4, c5 = st.columns(3)
-        with c3:
-            fast = field(st.selectbox, "Fast average (days)", [10, 20, 50], index=1, key="bt_fast")
-        with c4:
-            slow = field(st.selectbox, "Slow average (days)", [50, 200], key="bt_slow")
-        with c5:
-            fee = field(st.number_input, "Cost per trade (%)", 0.0, 5.0, 0.0, 0.05, key="bt_fee") / 100
-    else:
-        st.caption("Uses 20-day and 50-day averages.")
-    if fast >= slow:
-        return st.warning("The fast average must be shorter than the slow one.")
-    if not ticker:
-        return st.info("Type a ticker symbol to begin.")
-    loaded = load(ticker)
-    if not loaded:
-        return
-    stale_note(ticker, loaded[0])
-    price = loaded[0]["Close"]
-    if len(price) <= slow + 2:
-        return st.info("Not enough history for these settings.")
-    p, hold, rule, changes = a.backtest(price, period, fast, slow, fee)
-    if price.index.get_loc(p.index[0]) < slow:
-        st.info("History is short, so the rule stays in cash until the slow average exists.")
-    heading("Strategy test")
-    figure = go.Figure([go.Scatter(x=hold.index, y=hold, name="Buy and hold", line=dict(color="#4da3ff")),
-                        go.Scatter(x=rule.index, y=rule, name="Rule", line=dict(color="#ffb347"))])
-    for name, mask, symbol in [("Entry", changes > 0, "triangle-up"), ("Exit", changes < 0, "triangle-down")]:
-        figure.add_scatter(x=rule.index[mask], y=rule[mask], mode="markers", name=name,
-                           marker=dict(symbol=symbol, size=11, color="#ffffff"))
-    chart(figure, "Simulated value ($)")
-    for name, v, trades in [("Buy and hold", hold, 1), ("Moving-average rule", rule, int((changes != 0).sum()))]:
-        st.html(f'<div class="h">{name}</div>')
-        stats([("Ending balance", money(v.iloc[-1])), ("Total return", pct(v.iloc[-1] / 10_000 - 1)),
-               ("Max drawdown", pct(a.max_drawdown(v))), ("Trades", str(trades))])
-
-
-M0 = """**Rule signal:** three trend checks (price vs. 50-day average, strong at ±5%; 20-day vs. 50-day average, ±3%; about 3-month price change, ±15%). Two or more net strong checks upward means Move in, downward means Move out, otherwise Hold. It becomes Hold when RSI is already 75 or higher (rising) or 25 or lower (falling). Short positions reverse it. The rule has not been tested for predictive value.
-
-"""
 M1 = """- **Total return** = end price ÷ start price − 1
 - **Volatility** = standard deviation of daily returns × √252
 - **Beta** = Cov(stock, SPY) ÷ Var(SPY)
@@ -593,23 +477,21 @@ M2 = """- Uses the past year of daily prices (less if the stock is newer).
 - **Value** = shares × latest price. **Share of total** adds longs and shorts as positive sizes.
 - **Bad day** = value × 5th percentile daily return (long), or the reverse of the 95th percentile (short).
 - **6-month swing** = value × yearly volatility × √0.5"""
-M3 = """- Weights are set once, then drift with prices.
-- **Sharpe** = (average daily return × 252 − risk-free rate) ÷ volatility
-- **Correlation** uses daily returns; the notice uses the average of all pairs.
-- A stress test is skipped if any holding lacks history for it."""
+M6 = """- Uses up to the past year of daily prices.
+- **6-month swing** = position value × yearly volatility × √0.5. **Bad day** = value × 5th percentile daily return (reversed for a short).
+- **Worst stretch** = largest fall from a high (long), or largest rise from a low (short).
+- **Size by typical swing** = your loss limit ÷ 6-month swing percentage (capped at 100%). **Size by worst stretch** works the same way.
+- **Correlation** uses daily returns over the past year. For a long and a short together, the effect on your results is reversed."""
 M4 = """- **S(t) = S(0) · exp((μ − 0.5σ²)t + σW(t))**: a steady drift plus random shocks.
 - μ and σ come from up to 3 years of daily data. A custom return r sets μ = ln(1 + r), so the average path grows by r a year; the middle path is lower.
 - A fixed random seed makes the same inputs repeat the same result.
 - Real markets can move far more sharply than this model assumes."""
-M5 = """- **SMA** = average closing price over the last N days.
-- A signal at one day's close is traded at the next day's close. Cash earns 0%. Taxes and slippage are ignored."""
-
 field(st.segmented_control, "Version", ["Simple", "Advanced"], default="Simple", key="version",
       required=True)
-tabs = st.tabs(["Quote and analysis", "My positions", "Portfolio test", "Monte Carlo", "Backtest"],
+tabs = st.tabs(["Stock stats", "Position size", "My positions", "Monte Carlo"],
                )
-for tab, body, method in zip(tabs, [quote_tab, positions_tab, portfolio_tab, monte_tab, backtest_tab],
-                             [M0 + M1, M0 + M2, M3, M4, M5]):
+for tab, body, method in zip(tabs, [quote_tab, size_tab, positions_tab, monte_tab],
+                             [M1, M6, M2, M4]):
     with tab:
         body()
         closing(method)
