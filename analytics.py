@@ -63,10 +63,16 @@ def _calendar(ticker: str):
 
 def next_earnings(ticker: str):
     """Next earnings date, or None if unknown."""
+    today = dt.date.today()
     try:
         dates = (_calendar(ticker) or {}).get("Earnings Date") or []
-        today = dt.date.today()
-        return min((d for d in dates if d >= today), default=None)
+        found = min((d for d in dates if d >= today), default=None)
+        if found:
+            return found
+    except Exception:
+        pass
+    try:  # second source, for when Yahoo refuses the first request
+        return min((t.date() for t in _earnings_table(ticker).index if t.date() >= today), default=None)
     except Exception:
         return None
 

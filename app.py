@@ -1,6 +1,8 @@
 """Investment Lab: Streamlit interface."""
 import html
+import importlib
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,6 +12,14 @@ import streamlit as st
 import analytics as a
 import price_chart
 import ticker_search
+
+# When Streamlit Cloud pulls an update it can run the new app.py with an old helper file still in
+# memory. Reload any helper whose file has changed since it was last loaded.
+for _module in (a, price_chart, ticker_search):
+    _saved = Path(_module.__file__).stat().st_mtime_ns
+    if getattr(_module, "_loaded_from", None) != _saved:
+        importlib.reload(_module)
+        _module._loaded_from = _saved
 
 DISCLAIMER = ("Educational Simulation Only: Built for learning and paper-trading simulations. "
               "Nothing on this site constitutes financial, investment, or trading advice. "
