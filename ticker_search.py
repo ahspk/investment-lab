@@ -16,17 +16,18 @@ _loader = st.components.v2.component(
 
 _box = st.components.v2.component(
     "ticker_search",
-    html='<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" '
+    html='<div class="box"><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" '
          'aria-expanded="false" placeholder="Company or ticker, e.g., Apple or AAPL">'
-         '<div class="list" role="listbox"></div><div class="name"></div>',
+         '<div class="list" role="listbox"></div></div><div class="name"></div>',
     css="""
 input{box-sizing:border-box;width:100%;min-height:44px;background:#161b22;color:#e8edf3;border:1px solid #3a4350;border-radius:8px;padding:0 12px;font:16px var(--st-font,sans-serif)}
 input:focus{outline:2px solid #4da3ff}
-.list{background:#1d2530;border-radius:8px;font:14px var(--st-font,sans-serif);color:#e8edf3}
+.box{position:relative}
+.list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:1000;overflow:hidden;background:#1d2530;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5);font:14px var(--st-font,sans-serif);color:#e8edf3}
 .opt{display:flex;gap:10px;min-height:40px;align-items:center;padding:2px 12px;cursor:pointer}
 .opt b{min-width:56px}
 .opt.on,.opt:hover{background:#2b3a55}
-.name{font:13px var(--st-font,sans-serif);color:#9aa6b6;padding-top:2px}
+.name{font:13px var(--st-font,sans-serif);color:#9aa6b6;padding-top:2px;min-height:18px}
 """,
     js="""
 export default ({data, parentElement, setStateValue}) => {

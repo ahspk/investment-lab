@@ -9,7 +9,7 @@ LABELS = {"1M": "past month", "6M": "past 6 months", "YTD": "year to date", "1Y"
 
 _chart = st.components.v2.component(
     "price_chart",
-    html='<div class="top"><span class="p"></span> <span class="cur"></span></div><div class="chg"></div>'
+    html='<div class="name"></div><div class="top"><span class="p"></span><span class="cur"></span><span class="chg"></span></div>'
          '<div class="ranges" role="group" aria-label="Chart range"></div>'
          '<div class="plot" tabindex="0" role="img"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'
          '<polygon class="area"></polygon><polyline class="line" vector-effect="non-scaling-stroke"></polyline></svg>'
@@ -17,9 +17,10 @@ _chart = st.components.v2.component(
          '<div class="hint">Hover to see a price. Drag across the chart to see the change between two dates.</div>',
     css="""
 :host,div,span,button{font-family:var(--st-font,sans-serif)}
-.top{color:#e8edf3}.p{font-size:2.3rem;font-weight:700}.cur{color:#9aa6b6;font-size:.9rem}
-.chg{font-size:1.1rem;min-height:1.6em}.chg i{font-style:normal;color:#b7c0cc}
-.ranges{display:flex;margin:6px 0}
+.name{font-size:1.1rem;font-weight:700;color:#e8edf3}.name span{color:#9aa6b6;font-weight:400}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;color:#e8edf3}.p{font-size:2.3rem;font-weight:700;line-height:1.25}.cur{color:#9aa6b6;font-size:.9rem}
+.chg{font-size:1.1rem;margin-left:6px}.chg i{font-style:normal;color:#b7c0cc}
+.ranges{display:flex;margin:2px 0 0}
 .ranges button{flex:0 1 52px;min-width:32px;min-height:44px;padding:0;background:none;border:0;border-bottom:3px solid transparent;color:#b7c0cc;font-size:.88rem;cursor:pointer}
 .ranges button[aria-pressed=true]{color:#4da3ff;border-color:#4da3ff}
 .plot{position:relative;height:280px;margin:44px 0 0 52px;cursor:crosshair;touch-action:pan-y;user-select:none;-webkit-user-select:none}
@@ -63,6 +64,8 @@ export default ({data, parentElement}) => {
     const X = i => i / (n - 1) * 100, Y = p => (hi - p) / (hi - lo) * 100;
     const up = P[n - 1] >= base, c = color(up);
     $('.p').textContent = money(P[n - 1]); $('.cur').textContent = data.currency;
+    const sym = document.createElement('span'); sym.textContent = data.name ? ' ' + data.ticker : '';
+    $('.name').replaceChildren(data.name || data.ticker, sym);
     const chg = $('.chg'), when = document.createElement('i');
     chg.textContent = change(base, P[n - 1]) + ' '; chg.style.color = c; when.textContent = s.label; chg.append(when);
     const pts = P.map((p, i) => X(i).toFixed(2) + ',' + Y(p).toFixed(2)).join(' ');
@@ -176,5 +179,5 @@ def _cutoff(end, name):
     return start + pd.Timedelta(days=5)
 
 
-def show(ticker, data, intraday, currency):
-    _chart(key="price_chart", data={"ticker": ticker, "currency": currency or "", "series": _series(data, intraday)})
+def show(ticker, name, data, intraday, currency):
+    _chart(key="price_chart", data={"ticker": ticker, "name": name or "", "currency": currency or "", "series": _series(data, intraday)})
